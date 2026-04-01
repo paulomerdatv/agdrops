@@ -1,0 +1,85 @@
+import { FastifyInstance } from "fastify";
+import { prisma } from "../lib/prisma";
+import { z } from "zod";
+
+export default async function inventoryModule(app: FastifyInstance) {
+  app.get("/inventory", { preHandler: [app.authenticate] }, async (request) => {
+    const items = await prisma.inventory.findMany({
+      where: { userId: request.user!.id },
+      include: { item: true, case: true, opening: true },
+      orderBy: { acquiredAt: "desc" },
+      take: 200,
+    });
+    return { inventory: items };
+  });
+
+  app.get(
+    "/inventory/:itemId",
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const { itemId } = z.object({ itemId: z.string() }).parse(request.params);
+      const inv = await prisma.inventory.findFirst({
+        where: { id: itemId, userId: request.user!.id },
+        include: { item: true, case: true, opening: true },
+      });
+      if (!inv) return reply.code(404).send({ error: "Item não encontrado" });
+      return { item: inv };
+    }
+  );
+
+  app.post(
+    "/inventory/:itemId/equip",
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const { itemId } = z.object({ itemId: z.string() }).parse(request.params);
+      const updated = await prisma.inventory.updateMany({
+        where: { id: itemId, userId: request.user!.id },
+        data: { isEquipped: true },
+      });
+      if (!updated.count) return reply.code(404).send({ error: "Item não encontrado" });
+      reply.send({ equipped: true });
+    }
+  );
+
+  app.post(
+    "/inventory/:itemId/favorite",
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const { itemId } = z.object({ itemId: z.string() }).parse(request.params);
+      const updated = await prisma.inventory.updateMany({
+        where: { id: itemId, userId: request.user!.id },
+        data: { isFavorite: true },
+      });
+      if (!updated.count) return reply.code(404).send({ error: "Item não encontrado" });
+      reply.send({ favorite: true });
+    }
+  );
+
+  app.post(
+    "/inventory/:itemId/archive",
+    { preHandler: [app.authenticate] },
+    async (request, reply) => {
+      const { itemId } = z.object({ itemId: z.string() }).parse(request.params);
+      const updated = await prisma.inventory.updateMany({
+        where: { id: itemId, userId: request.user!.id },
+        data: { status: "archived" },
+      });
+      if (!updated.count) return reply.code(404).send({ error: "Item não encontrado" });
+      reply.send({ archived: true });
+    }
+  );
+
+  app.get(
+    "/inventory/stats/summary",
+    { preHandler: [app.authenticate] },
+    async (request) => {
+      const [total, favorites] = await Promise.all([
+        prisma.inventory.count({ where: { userId: request.user!.id } }),
+        prisma.inventory.count({
+          where: { userId: request.user!.id, isFavorite: true },
+        }),
+      ]);
+      return { total, favorites };
+    }
+  );
+}
